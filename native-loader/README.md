@@ -3,32 +3,32 @@
 Helper for loading native libraries based on architecture, OS and CPU features.
 
 Based on [lavaplayer](https://github.com/sedmelluq/lavaplayer/tree/0eaaf7a7bf9fbb3da5787f0b49e844f0beceb70d/common/src/main/java/com/sedmelluq/lava/common/natives)'s
-loader.
+loader. Published together with lavadsp, with the same version.
 
 # Installation
 
-```gradle
+```kotlin
 repositories {
-  maven { url 'https://maven.arbjerg.dev/releases' }
+    maven("https://maven.lavalink.dev/releases")
 }
 
 dependencies {
-  compile 'dev.arbjerg:native-loader:VERSION'
+    implementation("dev.lavalink.lavadsp:native-loader:VERSION")
 }
 ```
 
 ```xml
 <repositories>
     <repository>
-        <id>arbjerg</id>
-        <name>arbjerg</name>
-        <url>https://maven.arbjerg.dev/releases</url>
+        <id>lavalink</id>
+        <name>Lavalink</name>
+        <url>https://maven.lavalink.dev/releases</url>
     </repository>
 </repositories>
 
 <dependencies>
     <dependency>
-        <groupId>dev.arbjerg</groupId>
+        <groupId>dev.lavalink.lavadsp</groupId>
         <artifactId>native-loader</artifactId>
         <version>VERSION</version>
     </dependency>
@@ -70,19 +70,26 @@ Libraries are loaded by default from `/natives/<OS>-<ARCH*>/<NAME>`.
 
 For a library named `mylib`:
 
-| OS             | Architecture | File                                    |
-|----------------|--------------|-----------------------------------------|
-| Darwin (OS X*) | x86-64       | /natives/darwin/libmylib.dylib          |
-| Linux (glibc)  | aarch64      | /natives/linux-aarch64/libmylib.so      |
-| Linux (glibc)  | arm          | /natives/linux-arm/libmylib.so          |
-| Linux (glibc)  | x86          | /natives/linux-x86/libmylib.so          |
-| Linux (glibc)  | x86-64       | /natives/linux-x86-64/libmylib.so       |
-| Linux (musl)   | aarch64      | /natives/linux-musl-aarch64/libmylib.so |
-| Linux (musl)   | x86-64       | /natives/linux-musl-x86-64/libmylib.so  |
-| Windows        | x86          | /natives/win-x86/mylib.dll              |
-| Windows        | x86-64       | /natives/win-x86-64/mylib.dll           |
+| OS               | Architecture | File                                      |
+|------------------|--------------|-------------------------------------------|
+| Darwin (macOS\*) | any          | /natives/darwin/libmylib.dylib            |
+| Linux (glibc)    | aarch64      | /natives/linux-aarch64/libmylib.so        |
+| Linux (glibc)    | arm          | /natives/linux-arm/libmylib.so            |
+| Linux (glibc)    | armhf        | /natives/linux-armhf/libmylib.so\*\*      |
+| Linux (glibc)    | aarch32      | /natives/linux-aarch32/libmylib.so\*\*    |
+| Linux (glibc)    | x86          | /natives/linux-x86/libmylib.so            |
+| Linux (glibc)    | x86-64       | /natives/linux-x86-64/libmylib.so         |
+| Linux (musl)     | aarch64      | /natives/linux-musl-aarch64/libmylib.so   |
+| Linux (musl)     | x86-64       | /natives/linux-musl-x86-64/libmylib.so    |
+| Android (bionic) | aarch64      | /natives/linux-bionic-aarch64/libmylib.so |
+| Windows          | x86          | /natives/win-x86/mylib.dll                |
+| Windows          | x86-64       | /natives/win-x86-64/mylib.dll             |
+| Windows          | aarch64      | /natives/win-aarch64/mylib.dll            |
 
-* OS X natives don't have the architecture in the path, only the OS
+\* macOS natives don't have the architecture in the path, only the OS: ship a universal binary.\
+\*\* falls back to /natives/linux-arm/ when missing.
+
+The CPU feature detector (`detector`) is bundled for x86 & x86-64 on every OS, and for ARM on Linux (glibc, musl & Android).
 
 # Customizing the loading
 

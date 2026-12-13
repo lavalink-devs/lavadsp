@@ -1,0 +1,468 @@
+name: Build Natives
+
+# Called by build.yml (every push) and runnable by hand.
+# Builds timescale (lavadsp) & detector (native-loader) for every target, smoke tests them and uploads
+# the combined "natives-resources" artifact, which unpacks into the repository root. Publishing happens in build.yml.
+on:
+    workflow_call:
+        inputs:
+            skip-cache:
+                description: "Skip the cache and force a full rebuild"
+                type: boolean
+                default: false
+    workflow_dispatch:
+        inputs:
+            skip-cache:
+                description: "Skip the cache and force a full rebuild"
+                type: boolean
+                default: false
+
+env:
+    # Where package-natives puts the libraries, the same paths in the natives-resources artifact
+    TIMESCALE_RESOURCES: src/main/resources/natives
+    DETECTOR_RESOURCES: native-loader/src/main/resources/natives
+
+jobs:
+    # -------------------------------------------------------------------------
+    # Reuse the natives of an earlier run when nothing natives related changed
+    # -------------------------------------------------------------------------
+    check-cache:
+        runs-on: ubuntu-latest
+        outputs:
+            hit: ${{ steps.cache.outputs.cache-hit == 'true' }}
+            key: ${{ steps.key.outputs.key }}
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+              with:
+                  submodules: true
+
+            # Everything that can change the packaged natives or their smoke tests.
+            # On a hit, the natives were already built & tested and every build/test job is skipped.
+            - name: Compute natives key
+              id: key
+              run: echo "key=natives-resources-v1-${{ hashFiles('natives/**', '.github/workflows/build-natives.yml', 'native-loader/src/main/java/**', 'src/main/java/com/github/natanbc/lavadsp/natives/**', '**/src/test/java/**/*NativesTest.java') }}" >> "$GITHUB_OUTPUT"
+
+            - name: Restore tested natives
+              if: inputs.skip-cache != true
+              id: cache
+              uses: actions/cache/restore@v6
+              with:
+                  path: |
+                      ${{ env.TIMESCALE_RESOURCES }}
+                      ${{ env.DETECTOR_RESOURCES }}
+                  key: ${{ steps.key.outputs.key }}
+
+            - name: Upload cached natives
+              if: steps.cache.outputs.cache-hit == 'true'
+              uses: actions/upload-artifact@v7
+              with:
+                  name: natives-resources
+                  path: |
+                      ${{ env.TIMESCALE_RESOURCES }}/
+                      ${{ env.DETECTOR_RESOURCES }}/
+                  if-no-files-found: error
+
+    # -------------------------------------------------------------------------
+    # Linux glibc — matrix of 4 targets, all cross compiled on ubuntu-latest with Zig, which links against
+    # glibc 2.17 and its own static libc++. natives/scripts/build-linux.sh builds & checks them.
+    # linux-arm is armv7 hard-float, which arm, armhf & aarch32 JVMs all load (native-loader falls back to it).
+    # -------------------------------------------------------------------------
+    build-linux:
+        needs: check-cache
+        if: needs.check-cache.outputs.hit != 'true'
+        runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                target:
+                    - linux-x86-64
+                    - linux-x86
+                    - linux-arm
+                    - linux-aarch64
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+              with:
+                  submodules: true
+
+            - name: Install Zig
+              run: |
+                  ZIG_VER="0.13.0"
+                  curl -fsSL "https://ziglang.org/download/${ZIG_VER}/zig-linux-x86_64-${ZIG_VER}.tar.xz" -o /tmp/zig.tar.xz
+                  echo "d45312e61ebcc48032b77bc4cf7fd6915c11fa16e4aad116b66c9468211230ea  /tmp/zig.tar.xz" | sha256sum -c -
+                  sudo tar xf /tmp/zig.tar.xz -C /opt
+                  sudo ln -sf "/opt/zig-linux-x86_64-${ZIG_VER}/zig" /usr/local/bin/zig
+
+            - name: Setup Java
+              uses: actions/setup-java@v6
+              with:
+                  distribution: zulu
+                  java-version: 11
+
+            - name: Build
+              run: bash natives/scripts/build-linux.sh ${{ matrix.target }} dist/${{ matrix.target }}
+
+            - name: Upload artifact
+              uses: actions/upload-artifact@v7
+              with:
+                  name: natives-${{ matrix.target }}
+                  path: dist/${{ matrix.target }}/
+                  if-no-files-found: error
+
+    # -------------------------------------------------------------------------
+    # Linux musl — two targets, cross compiled with Zig as well
+    # -------------------------------------------------------------------------
+    build-linux-musl:
+        needs: check-cache
+        if: needs.check-cache.outputs.hit != 'true'
+        runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                target:
+                    - linux-musl-x86-64
+                    - linux-musl-aarch64
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+              with:
+                  submodules: true
+
+            - name: Install Zig
+              run: |
+                  ZIG_VER="0.13.0"
+                  curl -fsSL "https://ziglang.org/download/${ZIG_VER}/zig-linux-x86_64-${ZIG_VER}.tar.xz" -o /tmp/zig.tar.xz
+                  echo "d45312e61ebcc48032b77bc4cf7fd6915c11fa16e4aad116b66c9468211230ea  /tmp/zig.tar.xz" | sha256sum -c -
+                  sudo tar xf /tmp/zig.tar.xz -C /opt
+                  sudo ln -sf "/opt/zig-linux-x86_64-${ZIG_VER}/zig" /usr/local/bin/zig
+
+            - name: Setup Java
+              uses: actions/setup-java@v6
+              with:
+                  distribution: zulu
+                  java-version: 11
+
+            - name: Build
+              run: bash natives/scripts/build-linux.sh ${{ matrix.target }} dist/${{ matrix.target }}
+
+            - name: Upload artifact
+              uses: actions/upload-artifact@v7
+              with:
+                  name: natives-${{ matrix.target }}
+                  path: dist/${{ matrix.target }}/
+                  if-no-files-found: error
+
+    # -------------------------------------------------------------------------
+    # Android (bionic) — cross compiled with the NDK preinstalled on ubuntu-latest.
+    # For JDKs running on Android, e.g. in Termux. Not smoke tested, there is no Android runner.
+    # -------------------------------------------------------------------------
+    build-android:
+        needs: check-cache
+        if: needs.check-cache.outputs.hit != 'true'
+        runs-on: ubuntu-latest
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+              with:
+                  submodules: true
+
+            # API level 24 like Termux, see cmake/toolchain-linux-bionic-aarch64.cmake
+            - name: Set up NDK
+              run: |
+                  echo "Using NDK $ANDROID_NDK_LATEST_HOME" | tee -a "$GITHUB_STEP_SUMMARY"
+                  echo "ANDROID_NDK_ROOT=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+
+            - name: Setup Java
+              uses: actions/setup-java@v6
+              with:
+                  distribution: zulu
+                  java-version: 11
+
+            - name: Build
+              run: bash natives/scripts/build-linux.sh linux-bionic-aarch64 dist/linux-bionic-aarch64
+
+            - name: Upload artifact
+              uses: actions/upload-artifact@v7
+              with:
+                  name: natives-linux-bionic-aarch64
+                  path: dist/linux-bionic-aarch64/
+                  if-no-files-found: error
+
+    # -------------------------------------------------------------------------
+    # macOS — build Intel and Apple Silicon, then merge into a universal binary
+    # -------------------------------------------------------------------------
+    build-darwin:
+        needs: check-cache
+        if: needs.check-cache.outputs.hit != 'true'
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - target: darwin-x86-64
+                      runner: macos-26-intel
+                      arch: x86_64
+                      deployment_target: "10.15"
+
+                    - target: darwin-aarch64
+                      runner: macos-26
+                      arch: arm64
+                      deployment_target: "11.0"
+
+        runs-on: ${{ matrix.runner }}
+        env:
+            # Without this the dylibs require the runner's macOS version
+            MACOSX_DEPLOYMENT_TARGET: ${{ matrix.deployment_target }}
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+              with:
+                  submodules: true
+
+            - name: Setup Java
+              uses: actions/setup-java@v6
+              with:
+                  distribution: zulu
+                  java-version: 11
+
+            - name: Build
+              run: |
+                  cmake -S natives -B "$RUNNER_TEMP/build" \
+                      -DCMAKE_BUILD_TYPE=Release \
+                      -DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }} \
+                      -DDIST_DIR="$GITHUB_WORKSPACE/dist/${{ matrix.target }}"
+                  cmake --build "$RUNNER_TEMP/build" -j"$(sysctl -n hw.logicalcpu)"
+                  ls -l "dist/${{ matrix.target }}"
+
+            # Only merged into the universal binaries (natives/darwin): native-loader has no per-arch macOS folders
+            - name: Upload artifact
+              uses: actions/upload-artifact@v7
+              with:
+                  name: darwin-${{ matrix.arch }}
+                  path: dist/${{ matrix.target }}/
+                  if-no-files-found: error
+
+    # -------------------------------------------------------------------------
+    # macOS — merge the per-arch builds into universal binaries.
+    # timescale-avx2 & detector are only needed on Intel Macs and stay x86_64 only.
+    # -------------------------------------------------------------------------
+    merge-darwin:
+        needs: [build-darwin]
+        runs-on: macos-26
+        steps:
+            - name: Download darwin x86_64
+              uses: actions/download-artifact@v8
+              with:
+                  name: darwin-x86_64
+                  path: /tmp/darwin-x86_64
+
+            - name: Download darwin arm64
+              uses: actions/download-artifact@v8
+              with:
+                  name: darwin-arm64
+                  path: /tmp/darwin-arm64
+
+            - name: Create universal binaries with lipo
+              run: |
+                  mkdir -p /tmp/darwin
+                  lipo -create /tmp/darwin-x86_64/libtimescale.dylib /tmp/darwin-arm64/libtimescale.dylib -output /tmp/darwin/libtimescale.dylib
+                  cp /tmp/darwin-x86_64/libtimescale-avx2.dylib /tmp/darwin-x86_64/libdetector.dylib /tmp/darwin/
+                  lipo -info /tmp/darwin/*.dylib
+
+            - name: Upload universal artifact
+              uses: actions/upload-artifact@v7
+              with:
+                  name: natives-darwin
+                  path: /tmp/darwin/
+                  if-no-files-found: error
+
+    # -------------------------------------------------------------------------
+    # Windows: MSVC with the static runtime, on a Windows runner of each architecture
+    # -------------------------------------------------------------------------
+    build-windows:
+        needs: check-cache
+        if: needs.check-cache.outputs.hit != 'true'
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - target: win-x86-64
+                      runner: windows-latest
+                      platform: x64
+                    - target: win-x86
+                      runner: windows-latest
+                      platform: Win32
+                    - target: win-aarch64
+                      runner: windows-11-arm
+                      platform: ARM64
+        runs-on: ${{ matrix.runner }}
+        defaults:
+            run:
+                shell: bash
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+              with:
+                  submodules: true
+
+            - name: Setup Java
+              uses: actions/setup-java@v6
+              with:
+                  distribution: zulu
+                  java-version: 21
+
+            - name: Build
+              run: |
+                  # C:/... paths, which both bash and CMake understand
+                  BUILD_DIR="$(cygpath -m "$RUNNER_TEMP")/build"
+                  cmake -S natives -B "$BUILD_DIR" -A ${{ matrix.platform }} -DDIST_DIR="$(cygpath -m "$GITHUB_WORKSPACE")/dist/${{ matrix.target }}"
+                  cmake --build "$BUILD_DIR" --config Release --parallel
+
+            # The dlls must only depend on dlls every Windows has
+            - name: Check imported dlls
+              shell: pwsh
+              run: |
+                  $dumpbin = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -find "VC\Tools\MSVC\**\dumpbin.exe" | Select-Object -First 1
+                  foreach ($lib in Get-ChildItem "dist/${{ matrix.target }}/*.dll") {
+                      $imports = & $dumpbin /nologo /dependents $lib.FullName | Where-Object { $_ -match '^\s+\S+\.dll$' } | ForEach-Object { $_.Trim().ToLower() }
+                      "${{ matrix.target }} $($lib.Name): needs $($imports -join ' ')" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+                      $bad = $imports | Where-Object { $_ -notmatch '^(kernel32|user32|advapi32|api-ms-win-[a-z0-9-]+)\.dll$' }
+                      if ($bad) {
+                          Write-Output "::error::$($lib.Name) depends on non-system dlls: $bad"
+                          exit 1
+                      }
+                  }
+
+            - name: Upload artifact
+              uses: actions/upload-artifact@v7
+              with:
+                  name: natives-${{ matrix.target }}
+                  path: dist/${{ matrix.target }}/
+                  if-no-files-found: error
+
+    # -------------------------------------------------------------------------
+    # Sort the libraries into the resources of lavadsp (timescale) and native-loader (detector)
+    # -------------------------------------------------------------------------
+    package-natives:
+        needs: [build-linux, build-linux-musl, build-android, merge-darwin, build-windows]
+        runs-on: ubuntu-latest
+        steps:
+            - name: Download all artifacts
+              uses: actions/download-artifact@v8
+              with:
+                  path: /tmp/natives-artifacts
+                  pattern: "natives-*"
+                  merge-multiple: false
+
+            - name: Assemble natives resources
+              run: |
+                  for dir in /tmp/natives-artifacts/natives-*/; do
+                      target=$(basename "$dir" | sed 's/^natives-//')
+                      mkdir -p "$TIMESCALE_RESOURCES/$target"
+                      cp "$dir"*timescale* "$TIMESCALE_RESOURCES/$target/"
+                      if ls "$dir"*detector* > /dev/null 2>&1; then
+                          mkdir -p "$DETECTOR_RESOURCES/$target"
+                          cp "$dir"*detector* "$DETECTOR_RESOURCES/$target/"
+                      fi
+                  done
+                  find "$TIMESCALE_RESOURCES" "$DETECTOR_RESOURCES" -type f | sort
+
+            - name: Upload combined artifact
+              uses: actions/upload-artifact@v7
+              with:
+                  name: natives-resources
+                  path: |
+                      ${{ env.TIMESCALE_RESOURCES }}/
+                      ${{ env.DETECTOR_RESOURCES }}/
+                  if-no-files-found: error
+
+    # -------------------------------------------------------------------------
+    # Smoke-test natives on each platform with a runner (musl inside an Alpine container).
+    # linux-x86, linux-arm, linux-musl-aarch64 & linux-bionic-aarch64 have no runner.
+    # -------------------------------------------------------------------------
+    test-natives:
+        needs: [package-natives]
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - target: linux-x86-64
+                      runner: ubuntu-latest
+                    - target: linux-aarch64
+                      runner: ubuntu-24.04-arm
+                    - target: linux-musl-x86-64
+                      runner: ubuntu-latest
+                      container: eclipse-temurin:21-jdk-alpine
+                    - target: darwin (Intel)
+                      runner: macos-26-intel
+                    - target: darwin (ARM)
+                      runner: macos-26
+                    - target: win-x86-64
+                      runner: windows-latest
+                    # Gradle runs on the 32-bit JVM it tests with, and needs Java 17+: there is no 32-bit Zulu 21
+                    - target: win-x86
+                      runner: windows-latest
+                      java_version: 17
+                      java_arch: x86
+                    - target: win-aarch64
+                      runner: windows-11-arm
+        runs-on: ${{ matrix.runner }}
+        container: ${{ matrix.container || '' }}
+        steps:
+            # The Alpine image brings its own (musl) JDK, but no bash or git. The version comes from git, which refuses
+            # to read a repository owned by another user, as the container's checkout is.
+            - name: Install git and bash
+              if: matrix.container
+              run: |
+                  apk add --no-cache bash git
+                  git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+            - name: Checkout
+              uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+
+            - name: Download natives
+              uses: actions/download-artifact@v8
+              with:
+                  name: natives-resources
+
+            - name: Setup Java
+              if: ${{ !matrix.container }}
+              uses: actions/setup-java@v6
+              with:
+                  distribution: zulu
+                  java-version: ${{ matrix.java_version || 21 }}
+                  architecture: ${{ matrix.java_arch || '' }}
+
+            - name: Setup Gradle
+              if: ${{ !matrix.container }}
+              uses: gradle/actions/setup-gradle@v6
+              with:
+                  cache-read-only: ${{ github.ref != 'refs/heads/master' }}
+
+            - name: Test natives (${{ matrix.target }})
+              shell: bash
+              env:
+                  LAVADSP_REQUIRE_NATIVES: "true"
+              run: ./gradlew test --tests "*NativesTest" --no-daemon
+
+    # -------------------------------------------------------------------------
+    # Cache the tested natives so later runs can skip building & testing them
+    # -------------------------------------------------------------------------
+    save-cache:
+        needs: [check-cache, test-natives]
+        runs-on: ubuntu-latest
+        steps:
+            - name: Download natives
+              uses: actions/download-artifact@v8
+              with:
+                  name: natives-resources
+
+            - name: Save tested natives
+              uses: actions/cache/save@v6
+              with:
+                  path: |
+                      ${{ env.TIMESCALE_RESOURCES }}
+                      ${{ env.DETECTOR_RESOURCES }}
+                  key: ${{ needs.check-cache.outputs.key }}
