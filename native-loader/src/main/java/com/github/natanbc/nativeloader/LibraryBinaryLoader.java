@@ -1,5 +1,7 @@
 package com.github.natanbc.nativeloader;
 
+import com.github.natanbc.nativeloader.system.DefaultArchitectureTypes;
+import com.github.natanbc.nativeloader.system.DefaultOperatingSystemTypes;
 import com.github.natanbc.nativeloader.system.SystemType;
 
 import javax.annotation.Nonnull;
@@ -32,9 +34,19 @@ public interface LibraryBinaryLoader {
     @Nonnull
     static LibraryBinaryLoader fromResources(@Nonnull Class<?> owner, @Nonnull String root) {
         return (system, name) -> {
-            String resourcePath = root + system.formatSystemName() + "/" + system.formatLibraryName(name);
-            return owner.getResourceAsStream(resourcePath);
+            InputStream stream = owner.getResourceAsStream(root + system.formatSystemName() + "/" + system.formatLibraryName(name));
+            // armhf & aarch32 JVMs run armv7 hard-float binaries, which libraries without builds for these folders ship as linux-arm
+            if(stream == null && isArmAlias(system)) {
+                stream = owner.getResourceAsStream(root + "linux-" + DefaultArchitectureTypes.ARM.identifier() + "/" + system.formatLibraryName(name));
+            }
+            return stream;
         };
+    }
+    
+    private static boolean isArmAlias(@Nonnull SystemType system) {
+        return system.osType() == DefaultOperatingSystemTypes.LINUX
+                && (system.architectureType() == DefaultArchitectureTypes.ARM_HF
+                || system.architectureType() == DefaultArchitectureTypes.ARMv8_32);
     }
     
     @Nonnull
