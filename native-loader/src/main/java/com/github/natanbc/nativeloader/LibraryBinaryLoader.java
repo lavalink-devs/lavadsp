@@ -34,6 +34,14 @@ public interface LibraryBinaryLoader {
     @Nonnull
     static LibraryBinaryLoader fromResources(@Nonnull Class<?> owner, @Nonnull String root) {
         return (system, name) -> {
+            // macOS natives can be built per architecture (darwin-aarch64), prefer those over the universal binary (darwin)
+            if(system.osType() == DefaultOperatingSystemTypes.DARWIN) {
+                InputStream stream = owner.getResourceAsStream(root + "darwin-" + system.architectureType().identifier() + "/" + system.formatLibraryName(name));
+                if(stream != null) {
+                    return stream;
+                }
+            }
+
             InputStream stream = owner.getResourceAsStream(root + system.formatSystemName() + "/" + system.formatLibraryName(name));
             // armhf & aarch32 JVMs run armv7 hard-float binaries, which libraries without builds for these folders ship as linux-arm
             if(stream == null && isArmAlias(system)) {

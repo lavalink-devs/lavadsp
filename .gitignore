@@ -3,4 +3,6 @@
 *.log
 .idea/
 build/
-gradle.properties
+# natives built by CI, see .github/workflows/build-natives.yml
+src/main/resources/natives/
+native-loader/src/main/resources/natives/
