@@ -1,0 +1,16 @@
+[versions]
+maven-publish = "0.37.0"
+slf4j = "2.0.17"
+junit = "5.14.5"
+# Bundled by builds without natives built by CI, see bundleFallbackNatives in build.gradle.kts
+lavadsp-fallback = "0.7.8"
+native-loader-fallback = "0.0.1"
+
+[libraries]
+slf4j = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
+slf4j-simple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4j" }
+jsr305 = { module = "com.google.code.findbugs:jsr305", version = "3.0.2" }
+lavaplayer = { module = "dev.arbjerg:lavaplayer", version = "2.2.7" }
+
+[plugins]
+maven-publish-base = { id = "com.vanniktech.maven.publish.base", version.ref = "maven-publish" }
