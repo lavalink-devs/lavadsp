@@ -1,0 +1,6 @@
+# armv7 hard-float, which every 32-bit ARM JVM runs (arm, armhf & aarch32 load it)
+set(ZIG_TARGET arm-linux-gnueabihf.2.17)
+set(CMAKE_SYSTEM_PROCESSOR arm)
+set(CMAKE_C_FLAGS_INIT "-mcpu=generic+v7a+vfp3d16")
+set(CMAKE_CXX_FLAGS_INIT "-mcpu=generic+v7a+vfp3d16")
+include(${CMAKE_CURRENT_LIST_DIR}/zig.cmake)
