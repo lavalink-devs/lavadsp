@@ -73,16 +73,26 @@ To dynamically choose which filters to use, you can see [this example](https://g
 
 Timescale is the only filter with native code (SoundTouch). It is bundled for:
 
-| OS                        | Architectures                                                          |
-|---------------------------|------------------------------------------------------------------------|
-| Linux (glibc 2.17+)       | x86-64 (AVX2), x86 (AVX2), arm (armv7 hard-float), aarch32\*, aarch64 |
-| Linux (musl)              | x86-64 (AVX2), aarch64                                                 |
-| Android (e.g. Termux)     | aarch64                                                                |
-| macOS                     | x86-64 (AVX2, 10.15+), aarch64 (11+)                                   |
-| Windows                   | x86-64 (AVX2), x86 (AVX2), aarch64                                     |
+| Operating System | Architecture | Timescale | AVX2  | Requirements                  |
+|------------------|--------------|-----------|-------|-------------------------------|
+| linux            | x86-64       | ✅         | ✅     | glibc 2.17+                   |
+| linux            | x86          | ✅         | ✅     | glibc 2.17+                   |
+| linux            | arm          | ✅         | ❌     | glibc 2.17+, armv7 hard-float |
+| linux            | armhf[^1]    | ✅         | ❌     | glibc 2.17+, armv7 hard-float |
+| linux            | aarch32[^1]  | ✅         | ❌     | glibc 2.17+, armv7 hard-float |
+| linux            | aarch64      | ✅         | ❌     | glibc 2.17+                   |
+| linux-musl       | x86-64       | ✅         | ✅     |                               |
+| linux-musl       | aarch64      | ✅         | ❌     |                               |
+| android          | aarch64      | ✅         | ❌     | Android 7+ (e.g. Termux)      |
+| windows          | x86-64       | ✅         | ✅     |                               |
+| windows          | x86          | ✅         | ✅     |                               |
+| windows          | aarch64      | ✅         | ❌     |                               |
+| darwin           | x86-64       | ✅         | ✅     | macOS 10.15+                  |
+| darwin           | aarch64      | ✅         | ❌     | macOS 11+                     |
 
-AVX2 builds are picked at runtime when the CPU supports it, with [native-loader](native-loader).
-\* armhf & aarch32 JVMs load the arm build.
+[^1]: armhf & aarch32 JVMs load the arm natives.
+
+AVX2 natives are picked at runtime when the CPU supports it, with [native-loader](native-loader).
 
 ## Building
 
